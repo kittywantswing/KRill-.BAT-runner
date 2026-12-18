@@ -1,97 +1,85 @@
-# KRiLL (v0.3.0) — Windows & Linux Edition
+# 🦐 KRiLL v0.4.0 — Cross-Platform Script Launcher & `.krz` File Shrinker
 
-A lightweight, cross-platform graphical script launcher, self-updating GitHub App Store, and utility manager for organizing, describing, downloading, and running `.bat` and `.sh` scripts from one clean interface—with zero third-party dependencies.
-
----
-
-## What's New in v0.3.0
-* **GitHub Self-Auto-Updater:** Automatically checks [`kittywantswing/KRiLL-.BAT-runner`](https://github.com) for newer releases (including pre-releases) on startup or on demand in Settings, downloads the newest build for your OS, and updates automatically.
-* **Live System & OS Version Detection:** Displays your exact operating system and version right in the header (e.g., `Windows 11 - 24H2 (Build 26100)` or `SteamOS 3.9.5`).
-* **On-Window Vector Krill Emblem:** Features a procedurally drawn Krill fish badge rendered directly inside the main window that updates its ring color live with your chosen theme.
-* **Clean `utility/` Folder:** Stores your saved configuration (`krill_settings.ini` / `krill_settings.json`) and custom Krill icon (`krill_icon.ico` / `krill_icon.svg`) inside a dedicated `utility` folder so your root directory stays clutter-free.
-* **Dual `.bat` & `.sh` Support on Windows:** The Windows edition can list, read descriptions for, and execute both `.bat` scripts and Linux `.sh` scripts (via Git Bash or WSL if installed).
-* **Calmer Accent Color Palette:** Updated preset themes to **Seafoam Mint** (default), **Soft Coral**, **Glow Blue**, **Lavender Mist**, and **Warm Amber**, plus a full **Custom Color** picker.
+**KRiLL** (`kittywantswing/KRiLL-.BAT-runner`) is a lightweight, standalone GUI script launcher and tool manager for **Windows** and **Linux** (including SteamOS / Steam Deck). It organizes your `.bat` and `.sh` utilities, syncs tools directly from GitHub, and includes a built-in cross-platform file compressor (`.krz`).
 
 ---
 
-## Features
-* **Cross-Platform Native Apps:**
-  * **Windows (`KRiLL .bat 0.3.0.exe`):** Compiled directly on your PC using Windows' built-in .NET C# compiler (`csc.exe`) with the custom Krill fish icon baked into the executable—no background Command Prompt window.
-  * **Linux (`KRiLL.sh`):** Native Bash + Python `tkinter` GUI that runs out-of-the-box on Linux distros (including SteamOS, Crostini on Chromebooks, Linux Mint, Ubuntu, etc.) with automatic terminal detection.
-* **First-Time Setup Wizard:** Greets new users on first launch to choose their theme, accent color, auto-update preferences, and create a Desktop shortcut right away.
-* **Built-In Toolz Store & Auto Sync:** Browse, preview descriptions, and download utilities directly from GitHub—or leave **Auto Install / Update** enabled (default) to automatically sync the latest tools whenever KRiLL starts.
-* **Built-In Descriptions (`:: DESC:` & `# DESC:`):** Reads custom explanation comments from the top of your scripts (both locally and directly from GitHub before downloading) so you always know what a script does before running it.
+## ✨ What's New in v0.4.0
+
+* **🔄 Animated Krill Emblem:** Smooth, slowly rotating vector Krill badge in the header that dynamically matches your chosen accent color.
+* **🗜️ Built-In `.krz` Adaptive Shrinker & Unshrinker:**
+  * Compress any file into a `.krz` archive or restore `.krz` files back to their original form using a native File Explorer picker and live progress bar.
+  * **5-Pipeline Adaptive Engine (`KRZ1`):** Analyzes every 64 KB block across **Raw Store**, **Optimal Deflate**, **PackBits RLE + Deflate**, **Byte-Delta + Deflate**, and **Burrows-Wheeler Transform (BWT) + Move-To-Front (MTF) + Deflate**, automatically keeping whichever produces the smallest byte size.
+  * **100% Cross-Platform Compatible:** Files shrunk on Windows can be unshrunk on Linux and vice versa.
+* **📜 MIT License Integration:** Licensed under the MIT License with a built-in **View MIT License** reader inside Settings.
 
 ---
 
-## Windows Installation & Setup
-1. Download `Build_KRiLL_EXE.bat` (or grab the pre-built `KRiLL .bat 0.3.0.exe` from the [Releases](https://github.com) page) and place it in the folder where you want KRiLL installed.
-2. If using the builder, double-click `Build_KRiLL_EXE.bat`:
-   * It will automatically create the `utility` and `toolz` folders, generate `utility\krill_icon.ico`, and compile **`KRiLL .bat 0.3.0.exe`**.
-3. Launch **`KRiLL .bat 0.3.0.exe`** and complete the **First-Time Setup** window.
+## 🚀 Core Features
 
-*(Requires Windows 10 or Windows 11 with .NET Framework 4.x enabled—included by default on Windows).*
-
+* **Dual-Platform Support:**
+  * **Windows (`KRiLL .bat 0.4.0.exe`):** Zero-dependency `.NET` WinForms executable compiled directly via `Build_KRiLL_EXE.bat`. Runs both `.bat` and `.sh` scripts (via Git Bash or WSL) with a one-click **Run as Admin** toggle.
+  * **Linux (`KRiLL.sh`):** Native Bash + Python `tkinter` GUI with automatic `\r\n` line-ending sanitization, `sudo` execution support, and `.desktop` launcher creation.
+* **🛒 GitHub Toolz Store & Auto-Sync:** Browse, preview, and install `.bat` (`toolz/`) and `.sh` (`linux-toolz/`) scripts straight from GitHub with `[Installed]` and `[New]` status tags.
+* **📝 Automatic Script Explanations:** Reads `:: DESC:` (in `.bat`) and `# DESC:` (in `.sh`) header comments so you know exactly what a script does before running it.
+* **🎨 Calm Themes & Accent Presets:** Switch between **Dark Mode** and **Light Mode** with 5 built-in presets (**Seafoam Mint**, **Soft Coral**, **Glow Blue**, **Lavender Mist**, **Warm Amber**) or any custom color.
+* **🔍 OS & Environment Detection:** Automatically detects Windows 10/11 build numbers, Linux distributions, SteamOS immutable root, and Wine/Proton environments.
 ---
 
-## Linux Installation & Setup
-1. Download `KRiLL.sh` and place it in the folder where you want KRiLL installed.
-2. Ensure Python 3 and `tkinter` are installed (included on most distros, or install via `sudo apt install python3 python3-tk`).
-3. Open a terminal in that folder, mark it executable, and launch it:
+## 🛠️ Installation & Usage
+
+### Windows
+1. Download `Build_KRiLL_EXE.bat` (or the precompiled `KRiLL .bat 0.4.0.exe` from **Releases**).
+2. If using the builder, double-click `Build_KRiLL_EXE.bat`—it automatically generates your vector `krill_icon.ico` inside `utility/` and compiles `KRiLL .bat 0.4.0.exe` using Windows' built-in C# compiler (`csc.exe`).
+3. Launch **`KRiLL .bat 0.4.0.exe`**, pick your theme on first startup, and open **Toolz Store** or **Shrinker (.krz)**.
+
+### Linux / SteamOS
+1. Make sure Python 3 and Tkinter are installed:
    ```bash
-   chmod +x KRiLL.sh && ./KRiLL.sh
+   sudo apt install python3 python3-tk   # Debian / Ubuntu / Mint
    ```
-4. Complete the **First-Time Setup** window (you can also click **Create Desktop Shortcut** in Settings to generate a `KRiLL.desktop` launcher with the vector Krill SVG icon).
+2. Make `KRiLL.sh` executable and run it:
+   ```bash
+   chmod +x KRiLL.sh
+   ./KRiLL.sh
+   ```
+3. *(Optional)* Open **Settings → Create Desktop Shortcut** to add KRiLL with its vector SVG icon to your Desktop and Application Menu.
 
 ---
 
-## Included Official Toolz
-Available directly inside the **Toolz Store**:
-* **`Safe_Junk_Cleaner` (`.bat` / `.sh`):** Safely clears unused temporary files, crash dumps, caches, and 0-byte abandoned temp files, with a prompt to scan secondary drives without touching media or system files.
-* **`balenaEtcher_Setup` (`.bat` / `.sh`):** Locates an existing balenaEtcher installation or automatically downloads the portable/AppImage release directly from GitHub.
-* **`fix_usb_drive` (`.bat` / `.sh`):** Wipes corrupt partition tables, clears read-only flags, and formats unrecognized USB drives as exFAT.
-* **`Dungeon_Escape_95` (`.bat` / `.sh`):** A retro 1990s MS-DOS / terminal dungeon crawler playable right inside your command line.
+## ✍️ Adding Custom Scripts to `toolz`
 
----
+Drop any `.bat` or `.sh` script into your local `toolz` folder and click **Refresh**. Add `:: DESC:` or `# DESC:` lines near the top of your script to display a custom summary in the launcher:
 
-## Adding Your Own Scripts & Explanations
-1. Click **Open 'toolz'** inside KRiLL (or open the local `toolz` folder—created automatically if missing).
-2. Drop any `.bat` or `.sh` file into `toolz` and click **Refresh**.
-3. To display an explanation in both the main launcher and the Toolz Store, add `DESC:` comment lines at the very top of your script:
-
-**Windows (`.bat`) Example:**
-```batch
-:: DESC: Safely cleans unused temporary files, crash dumps, and 0-byte temp files.
-:: DESC: Never touches personal folders, MP4s, or active system files.
+**Batch (`.bat`) Example:**
+```bat
+:: DESC: Cleans temporary system files and flushes DNS cache.
+:: DESC: Safe to run anytime with Administrator privileges.
 @echo off
-echo Running cleanup...
-pause
+ipconfig /flushdns
 ```
 
-**Linux (`.sh`) Example:**
+**Bash (`.sh`) Example:**
 ```bash
 #!/usr/bin/env bash
-# DESC: Safely cleans unused Linux temp files, thumbnail caches, and 0-byte temp files.
-# DESC: Never touches personal folders, MP4s, or active system files.
-echo "Running cleanup..."
+# DESC: Repairs corrupted file systems and verifies system packages.
+# DESC: Includes a live progress spinner and floating Abort button.
 ```
-
 ---
 
-## Folder Structure
+## 📁 Folder Structure
+
 ```text
-Your-Folder/
-├── KRiLL .bat 0.3.0.exe       # Windows standalone launcher (or KRiLL.sh on Linux)
-├── utility/                   # Auto-generated settings & icon storage
-│   ├── krill_icon.ico         # Generated vector Krill icon (krill_icon.svg on Linux)
-│   └── krill_settings.ini     # Saved theme, accent & sync settings (krill_settings.json on Linux)
-└── toolz/                     # Auto-generated local library of .bat & .sh scripts
-    ├── Dungeon_Escape_95.bat / .sh
-    ├── Safe_Junk_Cleaner.bat / .sh
-    └── balenaEtcher_Setup.bat / .sh
+KRiLL/
+├── KRiLL .bat 0.4.0.exe     # Windows standalone executable
+├── Build_KRiLL_EXE.bat      # Windows single-file .EXE compiler
+├── KRiLL.sh                 # Native Linux GUI launcher
+├── toolz/                   # Local .bat & .sh scripts folder
+└── utility/                 # Auto-generated settings & Krill icons (.ico / .svg)
 ```
 
 ---
 
-## License
-Released under the **MIT License**—free to use, modify, and distribute.
+## 📄 License
+
+This project is licensed under the **MIT License** — see the built-in **Settings → View MIT License** dialog or the `LICENSE` file for full details.
