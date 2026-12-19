@@ -1,6 +1,6 @@
 # KRiLL v0.5.0
 
-**A modular Windows & Linux launcher for `.bat` and `.sh` tools, with a cross-platform `.krz` file shrinker, Toolz Store, favorites, run arguments, recent-run tracking, system dashboard, and GitHub auto-updates.**
+**A modular Windows & Linux launcher for `.bat` and `.sh` tools, with a cross-platform `.krz` file shrinker, Toolz Store, Linux BAT > SH converter, favorites, run arguments, recent-run tracking, system dashboard, and GitHub auto-updates.**
 
 ![Version](https://img.shields.io/badge/version-0.5.0-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -55,9 +55,10 @@ Both editions support:
 - Animated spinning Krill logo and themeable accent color
 - Cross-platform **`.krz` Shrinker / Unshrinker** with SHA-256 and verification
 - Searchable **Toolz Store** backed by GitHub
+- **BAT > SH Converter** on Linux (convert local or GitHub Windows `.bat` tools to best-effort `.sh`)
 - **System Dashboard** and About dialog
 - Desktop shortcut creation
-- Optional **linux-toolz** connection (default off) for Linux `.sh` tools on both platforms
+- Optional **linux-toolz** connection on Windows (default off); Linux reads the `linux-toolz` GitHub catalog by default
 - Auto install/update from GitHub with a built-in self-updater
 - MIT License
 
@@ -68,10 +69,8 @@ Both editions support:
 - **Redesigned main launcher**: live search, favorites and Favorites-only filter, run arguments, recent-run tracking, and a refreshed bottom action bar.
 - **Shrinker upgrades**: live SHA-256 display, **Batch Shrink Folder**, **Verify `.krz` File** (decodes in a temp folder and prints size + SHA-256), drag-and-drop on Windows, and compression statistics.
 - **Toolz Store upgrades**: search box, **Refresh** button, **Open GitHub** button, and multi-folder catalog support (`.bat` and `.sh` on Windows; `.sh` on Linux).
-- **Optional linux-toolz connection**: new checkbox on First-Time Setup and in Settings (`Also connect to linux-toolz (Linux .sh tools)`), **default off**. When enabled:
-  - Local tool list also includes Linux `.sh` tools.
-  - Auto-sync also downloads the `linux-toolz` GitHub folder.
-  - Toolz Store lists `linux-toolz` entries alongside the primary `toolz` folder.
+- **BAT > SH Converter (Linux)**: convert `.bat` files (local files, a folder, or the GitHub `toolz` list) into `.sh` scripts with best-effort Batch-to-Bash translation, warnings, `# TODO` markers for unsupported Windows-only commands, and manual-port stubs for hybrid PowerShell/.NET batch tools.
+- **linux-toolz catalog support**: Windows can optionally connect to `linux-toolz` (checkbox default off) to list and sync Linux `.sh` tools. On Linux, `linux-toolz` is the default catalog and sync source; **Also include the 'toolz' folder (.sh files only)** optionally adds `.sh` files from `toolz`.
 - **System Dashboard**: OS, hardware, memory, drives, KRiLL paths, tool count, and available terminal/runner detection with a **Copy Report** button.
 - **About dialog** with repository, license, and shortcut reference.
 - **Keyboard shortcuts**: F5 Refresh, Ctrl+F Search, Ctrl+D Favorite, Ctrl+R Run, F1 About.
@@ -94,8 +93,9 @@ Both editions support:
 | Icon file | `utility\krill_icon.ico` | `utility/krill_icon.svg` |
 | Shrinker drag-and-drop | Yes | Not supported by native Tkinter (use Browse buttons) |
 | Desktop shortcut | Windows `.lnk` on Desktop | `.desktop` entries in `~/Desktop` and `~/.local/share/applications` |
-| Primary GitHub folder | `toolz` | `toolz` |
-| Optional GitHub folder | `linux-toolz` (checkbox, default off) | `linux-toolz` (checkbox, default off) |
+| Primary GitHub folder | `toolz` | `linux-toolz` |
+| Optional GitHub folder | `linux-toolz` (checkbox, default off) | `toolz` `.sh` files only (checkbox, default off) |
+| BAT > SH converter | Not included | Yes (BAT>SH button / `Ctrl+B`) |
 
 ---
 
@@ -173,7 +173,7 @@ Or from any directory:
 bash /path/to/linuxkrill/KRiLL.sh
 ```
 
-On first launch, the same First-Time Setup flow runs. The launcher creates its `utility/` folder next to `KRiLL.sh` for JSON settings, favorites, recent runs, and the generated SVG icon. When launching from `linuxkrill/`, the bundled `.sh` tools in `linuxkrill/toolz/` can be used; enable **Also connect to linux-toolz (Linux .sh tools)** to include the Linux tool folder and sync the `linux-toolz` GitHub folder.
+On first launch, the same First-Time Setup flow runs. The launcher creates its `utility/` folder next to `KRiLL.sh` for JSON settings, favorites, recent runs, and the generated SVG icon. When launching from `linuxkrill/`, the bundled `.sh` tools in `linuxkrill/toolz/` are used, and auto-sync downloads the `linux-toolz` GitHub folder. Enable **Also include the 'toolz' folder (.sh files only)** only if you also want `.sh` files from the `toolz` GitHub folder.
 
 ---
 
@@ -181,11 +181,12 @@ On first launch, the same First-Time Setup flow runs. The launcher creates its `
 
 ### Main Launcher
 
-- **Tool list**: Shows scripts from your local `toolz` folder. On Windows, `toolz` can contain both `.bat` and `.sh` files; when **Also connect to linux-toolz** is enabled, `.sh` and `.bat` files from the resolved Linux tool folder (for example `linux-toolz/` or the bundled `linuxkrill/toolz/`) are included as well. On Linux, KRiLL lists `.sh` files from `toolz/`, and also from the resolved Linux tool folder when the checkbox is enabled.
+- **Tool list**: Shows scripts from your local `toolz` folder. On Windows, `toolz` can contain both `.bat` and `.sh` files; when **Also connect to linux-toolz** is enabled, `.sh` and `.bat` files from the resolved Linux tool folder (for example `linux-toolz/` or the bundled `linuxkrill/toolz/`) are included as well. On Linux, KRiLL lists `.sh` files from the resolved Linux tool folder by default; enable **Also include the 'toolz' folder (.sh files only)** to also list `.sh` files from the local `toolz/` folder.
 - **Details pane**: Reads `# DESC:` / `:: DESC:` header lines from the selected script. If none exist, shows a helpful tip and the file name.
 - **Bottom bar** (layout differs slightly per platform):
   - **Refresh** reloads the tool list from disk.
   - **Open 'toolz'** opens the local scripts folder in your file manager.
+  - **BAT>SH** (Linux) opens the BAT > SH Converter.
   - **☆ Favorite / ★ Favorited** toggles the selected tool.
   - **System** opens the System Dashboard.
   - **About** shows version, description, repository, license, and shortcuts.
@@ -238,9 +239,22 @@ Open **Toolz Store** from the top bar. The store reads tool metadata directly fr
 - **Installed / New tags**: items already present locally are marked `[Installed]`; others are marked `[New]`.
 - **Preview pane**: fetches the script's description from GitHub on selection and shows `# DESC:` / `:: DESC:` text.
 - **Catalog sources**:
-  - `toolz` — the primary folder (Windows `.bat` tools on Windows; `.sh` tools supported everywhere).
-  - `linux-toolz` — optional; listed when **Also connect to linux-toolz (Linux .sh tools)** is enabled in Settings/First-Time Setup.
-- Installed files go into the local `toolz` folder for `toolz` items. On Windows, `linux-toolz` items go into the resolved Linux tool folder; on Linux, `toolz` items go into the local `toolz` folder and `linux-toolz` items go into the resolved Linux tool folder (which defaults to `toolz` unless `linux-toolz/` or the bundled `linuxkrill/toolz/` exists). The Linux downloader normalizes line endings to LF and marks scripts executable; the Windows downloader saves the files as-is.
+  - Windows: `toolz` is the primary folder (`.bat` and `.sh` entries); `linux-toolz` (`.sh` entries) is optional and listed when **Also connect to linux-toolz (Linux .sh tools)** is enabled.
+  - Linux: `linux-toolz` is the default primary folder (`.sh` entries); `.sh` entries from `toolz` are also listed when **Also include the 'toolz' folder (.sh files only)** is enabled.
+- Installed files go into the local `toolz` folder for `toolz` items. On Windows, `linux-toolz` items go into the resolved Linux tool folder. On Linux, `linux-toolz` items go into the resolved Linux tool folder (which defaults to `toolz` unless `linux-toolz/` or the bundled `linuxkrill/toolz/` exists), and optional `toolz` items go into the local `toolz` folder. The Linux downloader normalizes line endings to LF and marks scripts executable; the Windows downloader saves the files as-is.
+
+### BAT > SH Converter (Linux)
+
+Click **BAT>SH** in the bottom bar (or press `Ctrl+B`) to convert Windows `.bat` tools into Linux `.sh` scripts.
+
+- **Sources**: **Add .bat File(s)**, **Add Folder** (all `.bat` files in a folder), or **Load GitHub .bat** (lists `.bat` files from the repository `toolz` folder).
+- **Output folder**: defaults to the resolved Linux tool folder (`linux-toolz/`, bundled `linuxkrill/toolz/`, or `toolz/`). Use **Change...** to pick another folder. Generated scripts are written with LF line endings and `chmod 755`.
+- **Preview**: selecting a file shows the generated `.sh` and a warning summary before conversion.
+- **Convert Selected** / **Convert All**: writes `<name>.sh`, reloads the main tool list, and prints a summary of warnings and manual-port stubs.
+- **Best-effort translation**: handles common Batch constructs such as `::`/`rem` comments (including `:: DESC:` headers), `echo`, `set`, `set /p` (→ `read`), `set /a`, `if`/`else` blocks, `set` variable expansion (`%VAR%`/`!VAR!`), `net session` (→ `id -u` admin check), `del`/`rd`/`mkdir`/`copy`/`move`/`type`/`findstr` (→ `rm`/`mkdir -p`/`cp`/`mv`/`cat`/`grep`), `pause`, `cls`, `exit /b`, `timeout`, redirections, and okay-ish `for /d` delete loops.
+- **Manual-port warnings**: commands with no direct Bash equivalent are left as `# TODO (manual port)` comments with a warning — including `goto` labels, `for /f` loops, PowerShell, Diskpart, `wmic`, `reg`, `net stop/start`, `choice`, `start`, and `mode con`.
+- **Hybrid tools**: `.bat` files that embed PowerShell/.NET/C# (for example `balenaEtcher_Setup_or_locate.bat`, `fix_or_delete_corrupted_files.bat`, and `cindercrest_springs.bat`) are detected and converted into a clearly marked manual-port stub instead of a misleading partial translation.
+- Always review `# TODO` comments and test converted scripts on your own machine before running destructive tools.
 
 ### System Dashboard
 
@@ -264,7 +278,8 @@ The first time KRiLL runs (no settings file exists), a **Quick Setup / First-Tim
 - **Appearance Theme**: Dark Mode (default) or Light Mode.
 - **Accent Color**: Seafoam Mint (default), Soft Coral, Glow Blue, Lavender Mist, Warm Amber, or **Custom Color...** with live swatch preview.
 - **Auto Install / Update KRiLL & all tools from GitHub** (default on): syncs tools at startup and checks for app updates.
-- **Also connect to linux-toolz (Linux .sh tools)** (default off): includes the `linux-toolz` GitHub folder in sync/store and local Linux tools in the launcher list.
+- **Also connect to linux-toolz (Linux .sh tools)** (Windows, default off): includes the `linux-toolz` GitHub folder in sync/store and local Linux tools in the launcher list.
+- **Also include the 'toolz' folder (.sh files only)** (Linux, default off): adds `.sh` entries from the `toolz` GitHub folder to the Linux store, sync, and local tool list.
 - **Check for KRiLL App Update Now**.
 - **Create Desktop Shortcut (with Krill Icon)**:
   - Windows: creates a `.lnk` on the Desktop.
@@ -279,7 +294,7 @@ Settings live in the `utility` folder; the icon is generated/kept there as well.
 
 - **Auto-sync** (when **Auto Install / Update** is enabled):
   - Windows: downloads the `toolz` folder into the local `toolz` folder, and additionally `linux-toolz` when the Linux checkbox is enabled.
-  - Linux: downloads `toolz` `.sh` entries and, when the checkbox is enabled, `linux-toolz` `.sh` entries into the resolved Linux tool folder.
+  - Linux: downloads `linux-toolz` `.sh` entries into the resolved Linux tool folder; when **Also include the 'toolz' folder (.sh files only)** is enabled, also downloads `toolz` `.sh` entries.
   - Status text at the bottom shows progress and the number of synced tools, or notes that syncing was skipped when offline.
 - **App update check**:
   - Windows checks GitHub releases; Linux checks GitHub releases and the `KRiLL.sh` asset (falling back to the raw `KRiLL/KRiLL.sh` path in the repository).
@@ -297,7 +312,7 @@ Settings live in the `utility` folder; the icon is generated/kept there as well.
 | `fix_or_delete_corrupted_files.bat` | Repairs corrupted file systems, bad sectors, and damaged Windows system files (CHKDSK, DISM, SFC). Includes a live spinner, an on-screen ABORT button, and cleanup of unrecoverable fragments. |
 | `format_and_fix_usbdrive.bat` | Fixes "Windows does not recognize this drive" and format errors on Disk 0–3. **Erases the selected disk and formats it as exFAT.** |
 | `junk_remove.bat` | Safely cleans temp files, Windows Update/Delivery Optimization caches, crash dumps, and 0-byte temp files, with an optional prompt to clean a secondary drive. |
-| `roller_coaster_tycoon.bat` | Graphical 2D Roller Coaster Tycoon simulator: animated rides, walking guests, Coaster Studio, 4 scenarios, R&D, staff, and save/load. Self-compiling .NET WinForms engine in one `.bat`. |
+| `cindercrest_springs.bat` | **Cindercrest Springs** — Graphical 2D theme park sim (renamed from Roller Coaster Tycoon): animated rides, walking guests, 13 flat rides, 13 Coaster Studio track pieces (standard hills/drops, cutback turns, launch tracks), gravity/momentum test runs, 4 original scenarios, R&D, staff, and save/load. Self-compiling .NET WinForms engine in one `.bat`. |
 | `wipe_OS_usb.bat` | Wipes and formats Disk 0–3 as exFAT, removing saved OSes even if read-only. **Erases the selected disk.** |
 
 #### Linux tools (`linuxkrill/toolz/`, mirrored in the repo's `linux-toolz` folder)
@@ -307,7 +322,7 @@ Settings live in the `utility` folder; the icon is generated/kept there as well.
 | `beleneethcher_locate.sh` | Locates balenaEtcher on Linux, shows its path, and downloads the official Linux x64 AppImage from GitHub if missing. |
 | `disk_corruption_repair_or_delete.sh` | Repairs corrupted Linux file systems, checks disk health (fsck, SMART/badblocks), and verifies damaged packages (dpkg/rpm/pacman). Includes an animated spinner, an on-screen ABORT button, and safe fragment cleanup. |
 | `dungeon_escape_95.sh` | Classic 1990s terminal dungeon crawler in pure Linux Bash (4 rooms, monsters, gold, potions, Dragon Boss). |
-| `roller_coaster_tycoon.sh` | Native Linux Python/Tkinter 2D edition with full feature and save-file parity with the Windows version. |
+| `cindercrest_springs.sh` | Native Linux Python/Tkinter 2D edition of Cindercrest Springs with full feature and save-file parity with the Windows version (13 flat rides, launch/cutback track pieces, gravity/momentum test runs). |
 | `safe_junk_cleaner.sh` | Cleans Linux temp files, thumbnail caches, old logs, apt cache, and 0-byte broken temp files, with an optional secondary-drive clean prompt. |
 | `usb_fix_drive.sh` | Clears read-only flags, wipes corrupt ISO/partition tables, and formats a selected USB drive as exFAT. **Erases all data on the chosen drive.** |
 
@@ -321,6 +336,7 @@ Settings live in the `utility` folder; the icon is generated/kept there as well.
 | `Ctrl+F` | Focus Search box (selects existing text) |
 | `Ctrl+D` | Toggle favorite for the selected tool |
 | `Ctrl+R` | Run the selected script |
+| `Ctrl+B` | Open the BAT > SH Converter (Linux) |
 | `F1` | Open About dialog |
 
 Double-clicking a tool in the list also runs it.
@@ -384,11 +400,13 @@ Also stored in `utility\`: `krill_icon.ico`, `krill_favorites.ini` (one tool fil
   "AccentName": "Seafoam Mint",
   "AccentHex": "#48b99b",
   "AutoInstallUpdate": true,
-  "ConnectLinuxToolz": false
+  "IncludeToolzFolder": false
 }
 ```
 
 Also stored in `utility/`: `krill_icon.svg`, `krill_favorites.json` (JSON array of tool filenames), and `krill_recent.json` (JSON object mapping tool filename to Unix timestamp).
+
+Linux settings keys: `DarkMode` (`true`), `AccentName` (`Seafoam Mint`), `AccentHex` (`#48b99b`), `AutoInstallUpdate` (`true`), and `IncludeToolzFolder` (`false`; also include `.sh` entries from the `toolz` GitHub folder alongside the default `linux-toolz` catalog). Legacy `ConnectLinuxToolz` keys are ignored and removed on the next save.
 
 To reset KRiLL to its first-run state, close it and delete the settings file in the `utility` folder (or the whole `utility` folder).
 
@@ -408,7 +426,7 @@ KRiLL/
 │  ├─ fix_or_delete_corrupted_files.bat
 │  ├─ format_and_fix_usbdrive.bat
 │  ├─ junk_remove.bat
-│  ├─ roller_coaster_tycoon.bat
+│  ├─ cindercrest_springs.bat
 │  └─ wipe_OS_usb.bat
 ├─ utility/                       # Windows runtime config/icon/favorites/recent
 │  ├─ krill_settings.ini
@@ -419,15 +437,15 @@ KRiLL/
       ├─ beleneethcher_locate.sh
       ├─ disk_corruption_repair_or_delete.sh
       ├─ dungeon_escape_95.sh
-      ├─ roller_coaster_tycoon.sh
+      ├─ cindercrest_springs.sh
       ├─ safe_junk_cleaner.sh
       └─ usb_fix_drive.sh
 ```
 
 GitHub repository (`kittywantswing/KRiLL-.BAT-runner`, `main` branch):
 
-- `toolz/` — Windows `.bat` tools served to the Windows launcher/Store
-- `linux-toolz/` — Linux `.sh` tools served when the `linux-toolz` option is enabled
+- `toolz/` — Windows `.bat` tools served to the Windows launcher/Store; its `.sh` entries are optional on Linux via **Also include the 'toolz' folder (.sh files only)**
+- `linux-toolz/` — Linux `.sh` tools served as the default catalog/sync source to the Linux launcher/Store, and optionally to Windows when **Also connect to linux-toolz** is enabled
 - `KRiLL/KRiLL.sh` — Linux launcher path referenced by the updater
 - Release assets include the Windows `.exe` and the Linux `KRiLL.sh`
 
@@ -482,12 +500,12 @@ python3 -m py_compile /path/to/extracted.py
 ## Troubleshooting & FAQ
 
 **KRiLL shows "No .sh files found" on Linux.**
-- Put `.sh` scripts in `toolz/` beside `KRiLL.sh` (the launch folder if you run `linuxkrill/KRiLL.sh`).
-- To use the bundled Linux tools or GitHub's `linux-toolz` folder, enable **Also connect to linux-toolz (Linux .sh tools)** in First-Time Setup or Settings, then click **Refresh** (or reopen the Toolz Store / rerun Auto Install/Update).
+- KRiLL reads `.sh` scripts from the resolved Linux tool folder (`linux-toolz/` if present, otherwise `linuxkrill/toolz/` when launched from `linuxkrill/`, otherwise local `toolz/`). Put your scripts there.
+- Click **Refresh** or reopen the Toolz Store to sync the `linux-toolz` GitHub folder. Enable **Also include the 'toolz' folder (.sh files only)** in Settings to also include `.sh` files from the `toolz` GitHub folder.
 
 **The Toolz Store is empty or fails to load.**
 - Check your internet connection. The store uses the GitHub API (`api.github.com`); rate limits or offline networks will show a load error.
-- Click **Refresh**. If the `toolz` folder has no matching scripts for your platform, enable **Also connect to linux-toolz (Linux .sh tools)** and refresh. On Linux, `toolz` is the primary folder; `linux-toolz` supplies Linux `.sh` entries.
+- Click **Refresh**. On Windows, enable **Also connect to linux-toolz (Linux .sh tools)** if you need Linux `.sh` entries. On Linux, the store reads `linux-toolz` by default; enable **Also include the 'toolz' folder (.sh files only)** to add `.sh` entries from `toolz`.
 
 **A downloaded tool doesn't run.**
 - On Linux, make sure the file has execute permission (`chmod +x toolz/script.sh`) and starts with `#!/usr/bin/env bash`. KRiLL normally marks synced/downloaded scripts executable automatically.
