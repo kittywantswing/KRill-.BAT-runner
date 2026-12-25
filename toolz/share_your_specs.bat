@@ -5,7 +5,7 @@ setlocal EnableExtensions
 title KRiLL Share Your Specs
 cd /d "%~dp0"
 
-set "APP_NAME=KRiLL_Share_Your_Specs_v1_3"
+set "APP_NAME=KRiLL_Share_Your_Specs_v1_4"
 set "APP_EXE=%TEMP%\%APP_NAME%.exe"
 set "CS_SRC=%TEMP%\%APP_NAME%_src.cs"
 set "CSC="
@@ -24,7 +24,7 @@ if not defined CSC (
     exit /b 1
 )
 
-echo [INFO] Building %APP_NAME%...
+echo [INFO] Building %APP_NAME% (v1.4)...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
     "$raw = [System.IO.File]::ReadAllText('%~f0'); " ^
     "$m = [char]35 + [char]62; " ^
