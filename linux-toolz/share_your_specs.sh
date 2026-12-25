@@ -42,6 +42,8 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
+from pathlib import Path
 import webbrowser
 from datetime import datetime, timezone
 
@@ -51,10 +53,12 @@ PROTOCOL = "krill-share-v2-tls"
 GITHUB_URL = "https://github.com/kittywantswing/KRiLL-.BAT-runner"
 DEFAULT_PORT = 47831
 MAX_CONCURRENT = 4
-MAX_REQ_PER_MIN = 18
+MAX_REQ_PER_MIN = 24
 MAX_HEADER_BYTES = 8192
 BORROW_CAP_SECONDS = 3600
-CREDIT_MAX_SECONDS = 7200
+CREDIT_MAX_SECONDS = 86400
+EARN_RATIO = 1.0
+MAX_RAM_MB = 1024
 CONFIG_DIR = os.path.expanduser("~/.config/KRiLL")
 DATA_DIR = os.path.expanduser("~/.local/share/KRiLL")
 CONFIG_ENC = os.path.join(CONFIG_DIR, "share_your_specs.cfg.enc")
@@ -70,13 +74,30 @@ STATUS_REASONS = {
 }
 
 WARNING_TEXT = (
-    "WARNING (while unlikely): by connecting to or sharing with other people, your computer "
-    "may be stolen, infected, or destroyed, and your personal data or network may be exposed.\n\n"
-    "Use caution: only friend people you actually trust, keep your firewall / security tools ON, "
-    "keep backups of important files, and press Stop Host whenever you are not sure.\n\n"
-    "DISCLAIMER: I (the author / KRiLL project) am NOT responsible for anything that happens "
-    "to your computer, your data, or any device that connects to it. You use this software "
-    "entirely at your own risk."
+    "KRiLL SHARE YOUR SPECS - SAFETY NOTICE, ASSUMPTION OF RISK, AND LIABILITY DISCLAIMER\n\n"
+    "By clicking/typing accept, enabling sharing, connecting to a peer, sending/accepting a friend request, "
+    "or using this software in any way, you confirm that you are at least 18 years old (or the legal age in your jurisdiction) "
+    "and that you have read, understood, and voluntarily agree to this notice.\n\n"
+    "1) ASSUMPTION OF RISK (INCLUDING UNLIKELY BUT SERIOUS RISKS): Networked sharing can expose your computer, accounts, files, "
+    "network, and personal data to risks including malware, unauthorized access, data loss/corruption, instability, overheating, "
+    "hardware wear, service interruption, scams, theft, or damage/destruction of devices. Even with safeguards, no software or network "
+    "connection is perfectly secure.\n\n"
+    "2) YOUR RESPONSIBILITY: You are solely responsible for who you connect to, what you share, and how you use this tool. "
+    "Only connect with people you personally trust. Verify friend codes/cert fingerprints out-of-band, keep firewall/security software enabled, "
+    "keep backups, use strong unique tokens, stop hosting when not needed, and supervise use on your network/device.\n\n"
+    "3) NO REMOTE CODE EXECUTION / LIMITED SCOPE: This tool is designed to share hardware specs and run only bounded local benchmarks/workloads "
+    "requested through its limited API. It is not intended to provide remote shell, remote file access, or arbitrary remote code execution. "
+    "You must not use it to access systems without permission.\n\n"
+    "4) NO WARRANTY: THIS SOFTWARE IS PROVIDED \"AS IS\" AND \"AS AVAILABLE\", WITH ALL FAULTS, AND WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, "
+    "EXPRESS, IMPLIED, OR STATUTORY, INCLUDING BUT NOT LIMITED TO MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, NON-INFRINGEMENT, "
+    "ACCURACY, AVAILABILITY, OR SECURITY.\n\n"
+    "5) LIMITATION OF LIABILITY / RELEASE: TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE KRiLL PROJECT, ITS AUTHOR(S), CONTRIBUTORS, AND DISTRIBUTORS "
+    "SHALL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY, PUNITIVE, OR OTHER DAMAGES, OR FOR ANY LOSS OF DATA, "
+    "DEVICE DAMAGE, LOSS OF USE, LOSS OF PROFITS, BUSINESS INTERRUPTION, SECURITY INCIDENT, OR OTHER HARM ARISING FROM OR RELATED TO THIS SOFTWARE, "
+    "EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES. YOU USE THIS SOFTWARE AT YOUR OWN RISK AND AGREE TO HOLD THE ABOVE PARTIES HARMLESS TO THE "
+    "MAXIMUM EXTENT PERMITTED BY LAW.\n\n"
+    "6) LEGAL/COMPLIANCE: You are responsible for complying with applicable laws, network/ISP rules, workplace/school policies, and third-party rights. "
+    "If any part of this notice is unenforceable, the rest remains in effect. This notice supplements (and does not limit) the project LICENSE."
 )
 
 
@@ -166,6 +187,8 @@ class State:
         self.open_settings_on_start = True
         self.friend_dual_inactivity_randomization = False
         self.randomize_select = True
+        self.auto_update_check = True
+        self.run_in_background = False
         self.credit_seconds = 3600.0
         self.lent_seconds = 0.0
         self.borrowed_seconds = 0.0
@@ -174,6 +197,11 @@ class State:
         self.friends = []
         self.friends_all_absent = False
         self.friends_online = 0
+        self.accepted_disclaimer = False
+        self.theme_name = "KRiLL Dark"
+        self.accent = "#48b99b"
+        self.last_seen_version = ""
+
 
 
 def ensure_dirs():
@@ -244,11 +272,17 @@ def save_config(state):
         "openSettingsOnStart=" + ("1" if state.open_settings_on_start else "0"),
         "friendDualInactivityRandomization=" + ("1" if state.friend_dual_inactivity_randomization else "0"),
         "randomizeSelect=" + ("1" if state.randomize_select else "0"),
+        "autoUpdateCheck=" + ("1" if state.auto_update_check else "0"),
+        "runInBackground=" + ("1" if state.run_in_background else "0"),
+        "acceptedDisclaimer=" + ("1" if state.accepted_disclaimer else "0"),
         "creditSeconds=" + ("%.3f" % state.credit_seconds),
         "lentSeconds=" + ("%.3f" % state.lent_seconds),
         "borrowedSeconds=" + ("%.3f" % state.borrowed_seconds),
         "peerId=" + state.peer_id,
         "displayName=" + state.display_name,
+        "themeName=" + state.theme_name,
+        "accent=" + state.accent,
+        "lastSeenVersion=" + state.last_seen_version,
     ]
     for friend in state.friends:
         lines.append("friend=" + friend.to_config())
@@ -299,7 +333,8 @@ def load_config(state):
             pass
     for key, attr in [("peerHost", "peer_host"), ("peerPort", "peer_port"), ("token", "token"),
                       ("allowPeer", "allow_peer"), ("certPin", "cert_pin"),
-                      ("displayName", "display_name")]:
+                      ("displayName", "display_name"), ("themeName", "theme_name"),
+                      ("accent", "accent"), ("lastSeenVersion", "last_seen_version")]:
         if key in d and d[key]:
             setattr(state, attr, clean(d[key], 256))
     for key, attr, lo, hi in [("idleSeconds", "idle_seconds", 15, 3600),
@@ -314,7 +349,8 @@ def load_config(state):
                       ("lendWhenFriendsAway", "lend_when_friends_away"), ("autoFriend", "auto_friend"),
                       ("openSettingsOnStart", "open_settings_on_start"),
                       ("friendDualInactivityRandomization", "friend_dual_inactivity_randomization"),
-                      ("randomizeSelect", "randomize_select")]:
+                      ("randomizeSelect", "randomize_select"), ("autoUpdateCheck", "auto_update_check"),
+                      ("runInBackground", "run_in_background"), ("acceptedDisclaimer", "accepted_disclaimer")]:
         if key in d:
             setattr(state, attr, d[key] != "0")
     for key, attr in [("creditSeconds", "credit_seconds"), ("lentSeconds", "lent_seconds"),
@@ -367,6 +403,37 @@ def get_idle_seconds():
     return None
 
 
+def get_gpu_info():
+    gpus = []
+    lspci = shutil.which("lspci")
+    if lspci:
+        try:
+            out = subprocess.check_output([lspci], timeout=3, stderr=subprocess.DEVNULL).decode(errors="replace")
+            for line in out.splitlines():
+                if "VGA" in line or "3D" in line or "Display" in line:
+                    gpus.append(line.split(":", 1)[-1].strip())
+        except Exception:
+            pass
+    nvsmi = shutil.which("nvidia-smi")
+    if nvsmi:
+        try:
+            out = subprocess.check_output([nvsmi, "--query-gpu=name,memory.total,utilization.gpu", "--format=csv,noheader,nounits"], timeout=3, stderr=subprocess.DEVNULL).decode(errors="replace")
+            for line in out.splitlines():
+                line=line.strip()
+                if line:
+                    gpus.append("NVIDIA " + line)
+        except Exception:
+            pass
+    if not gpus:
+        return "Unknown GPU"
+    seen=set(); out=[]
+    for g in gpus:
+        k=g.lower()
+        if k not in seen:
+            seen.add(k); out.append(g)
+    return " | ".join(out[:3])
+
+
 def get_local_specs():
     cpu = "Unknown CPU"
     try:
@@ -390,29 +457,70 @@ def get_local_specs():
         ram_avail = float(info.get("MemAvailable", info.get("MemFree", 0))) / 1024.0 / 1024.0
     except (OSError, ValueError, IndexError):
         pass
-    gpu = "Unknown GPU"
-    lspci = shutil.which("lspci")
-    if lspci:
-        try:
-            out = subprocess.check_output([lspci], timeout=3, stderr=subprocess.DEVNULL).decode(errors="replace")
-            for line in out.splitlines():
-                if "VGA" in line or "3D" in line or "Display" in line:
-                    gpu = line.split(":", 1)[-1].strip()
-                    break
-        except Exception:
-            pass
+    gpu = get_gpu_info()
     return cpu, cores, ram_total, ram_avail, gpu
 
 
 def get_lan_ip():
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-        s.close()
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.connect(("8.8.8.8", 80))
+        ip = sock.getsockname()[0]
+        sock.close()
         return ip
     except OSError:
         return "127.0.0.1"
+
+
+def find_krill_settings():
+    candidates = [
+        Path(os.path.expanduser("~")) / ".config" / "KRiLL" / "krill_settings.json",
+        Path("C:/KRiLL/utility/krill_settings.ini"),
+        Path("/mnt/c/KRiLL/utility/krill_settings.ini"),
+    ]
+    for c in candidates:
+        if c.exists():
+            return c
+    return None
+
+
+def load_krill_theme(state):
+    path = find_krill_settings()
+    if not path:
+        return False
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if path.suffix.lower() == ".json":
+            obj = json.loads(text)
+            accent = clean(obj.get("accent", obj.get("accentHex", state.accent)), 32)
+            dark = obj.get("dark_mode", True)
+            state.theme_name = "KRiLL " + ("Dark" if dark else "Light")
+            if re.fullmatch(r"#?[0-9a-fA-F]{6}", accent or ""):
+                state.accent = accent if accent.startswith("#") else ("#" + accent)
+            return True
+        vals = {}
+        for line in text.splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                vals[k.strip().lower()] = v.strip()
+        dark = vals.get("darkmode", "true").lower() == "true"
+        r = int(vals.get("accentr", "72")); g = int(vals.get("accentg", "185")); b = int(vals.get("accentb", "155"))
+        state.accent = "#%02x%02x%02x" % (max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b)))
+        state.theme_name = ("KRiLL Dark" if dark else "KRiLL Light") + " / " + vals.get("accentname", "Accent")
+        return True
+    except Exception:
+        return False
+
+
+def check_github_update():
+    url = "https://api.github.com/repos/kittywantswing/KRiLL-.BAT-runner/releases/latest"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "KRiLL-ShareSpecs/1.3-Linux"})
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            obj = json.loads(resp.read().decode("utf-8", errors="replace"))
+        return {"tag": clean(obj.get("tag_name", ""), 64), "name": clean(obj.get("name", ""), 120), "url": clean(obj.get("html_url", GITHUB_URL), 300)}
+    except Exception as exc:
+        return {"error": str(exc), "url": GITHUB_URL}
 
 
 def json_get(text, key):
@@ -431,9 +539,9 @@ def json_get(text, key):
 
 def summarize_peer_json(text):
     return (
-        "Peer: %s (%s)\nCPU: %s\nGPU: %s\nRAM: %s / %s GB free/total\nIdle: %ss | available: %s | credit: %ss | TLS: %s\nLast bench: %s"
+        "Peer: %s (%s)\nCPU: %s (%s cores)\nGPU: %s\nRAM: %s / %s GB free/total\nIdle: %ss | available now: %s | peer credit: %ss | TLS: %s\nLast resource result: %s"
         % (json_get(text, "machine"), json_get(text, "peerId"), json_get(text, "cpu"),
-           json_get(text, "gpu"), json_get(text, "ramAvailGb"), json_get(text, "ramTotalGb"),
+           json_get(text, "cpuCores") or "?", json_get(text, "gpu"), json_get(text, "ramAvailGb"), json_get(text, "ramTotalGb"),
            json_get(text, "idleSeconds"), json_get(text, "shareAvailable"),
            json_get(text, "creditSeconds"), json_get(text, "tls"), json_get(text, "lastBench"))
     )
@@ -441,6 +549,7 @@ def summarize_peer_json(text):
 
 class App:
     def __init__(self, headless=False):
+        self.requested_resource = "cpu"
         self.state = State()
         load_config(self.state)
         try:
@@ -526,6 +635,8 @@ class App:
             "friendCount": len(s.friends),
             "creditSeconds": max(0, math.floor(s.credit_seconds)),
             "borrowCapSeconds": BORROW_CAP_SECONDS,
+            "earnedBySharing": True,
+            "resources": ["cpu", "ram", "gpu-info"],
             "lastBench": self.worker_last_result,
             "timestampUtc": datetime.now(timezone.utc).isoformat(),
         }
@@ -554,12 +665,12 @@ class App:
             f.name = f.host
         return f
 
-    def add_friend(self, code, auto_share=True, grant_unlimited=False):
+    def add_friend(self, code, auto_share=True):
         f = self.parse_friend_code(code)
         if not f:
             return None
         f.auto_share = auto_share
-        f.grant_unlimited = grant_unlimited
+        f.grant_unlimited = False
         with self.lock:
             self.state.friends = [x for x in self.state.friends if x.peer_id != f.peer_id]
             if len(self.state.friends) >= 50:
@@ -571,6 +682,7 @@ class App:
         save_config(self.state)
         self.log("Friend added: %s (%s:%d)%s" % (f.name, f.host, f.port,
                  " | pairing token adopted from friend code" if token_changed else ""))
+        self.presence_check_async()
         return f
 
     def remove_friend(self, peer_id):
@@ -632,16 +744,17 @@ class App:
             reported = float(qs.get("credit", ["0"])[0])
         except ValueError:
             reported = 0.0
-        override = (friend is not None and friend.grant_unlimited) or (
-            qs.get("override", [""])[0] == "1" and self.state.auto_friend)
-        return reported > 0 or override
+        # credit is earned by sharing your resources; no manual grant/override
+        return reported > 0
 
     def record_lend(self, seconds, remote_ip, who):
+        earned = max(1.0, float(seconds) * EARN_RATIO)
         with self.lock:
             self.state.lent_seconds += seconds
-            self.state.credit_seconds = clamp_credit(self.state.credit_seconds + seconds)
+            self.state.credit_seconds = clamp_credit(self.state.credit_seconds + earned)
         save_config(self.state)
-        self.log("LENT %ds to %s (%s) | credit now %ds" % (seconds, who, remote_ip, math.floor(self.state.credit_seconds)))
+        self.log("SHARED %ds with %s (%s) | you earned %ds credit | credit now %ds" % (
+            seconds, who, remote_ip, math.floor(earned), math.floor(self.state.credit_seconds)))
 
     def record_borrow(self, seconds, who):
         with self.lock:
@@ -773,9 +886,9 @@ class App:
                 if path in ("/krill-share/status", "/status"):
                     self.write_http(tls, 200, self.build_status_json())
                     return
-                if path in ("/krill-share/bench", "/bench"):
+                if path in ("/krill-share/bench", "/bench", "/krill-share/resource", "/resource"):
                     if not s.worker_enabled:
-                        self.write_http(tls, 403, {"error": "worker disabled by host"})
+                        self.write_http(tls, 403, {"error": "resource sharing disabled by host"})
                         return
                     if not self.can_share_now():
                         self.write_http(tls, 409, {"error": "not available (not idle/busy/stopped)"})
@@ -785,15 +898,20 @@ class App:
                     except ValueError:
                         seconds = 3
                     seconds = max(1, min(30, seconds))
+                    resource = clean(qs.get("resource", ["cpu"])[0], 16).lower() or "cpu"
+                    try:
+                        amount_mb = int(qs.get("mb", ["256"])[0])
+                    except ValueError:
+                        amount_mb = 256
                     if not self.check_borrower_credit(qs, friend):
-                        self.write_http(tls, 402, {"error": "borrower credit exhausted - lend your hardware first (or ask friend for override)"})
+                        self.write_http(tls, 402, {"error": "credit exhausted - share your resources to earn more credit (usage-based)"})
                         return
-                    result = self.run_cpu_bench(seconds)
+                    result = self.run_resource_workload(seconds, resource, amount_mb)
                     self.record_lend(seconds, remote_ip, friend.name if friend else "other")
                     self.write_http(tls, 200, {
                         "protocol": PROTOCOL, "ok": True, "peerId": s.peer_id,
-                        "certSha256": self.fingerprint, "benchSeconds": seconds, "result": result,
-                        "timestampUtc": datetime.now(timezone.utc).isoformat(),
+                        "certSha256": self.fingerprint, "benchSeconds": seconds, "resource": resource,
+                        "result": result, "timestampUtc": datetime.now(timezone.utc).isoformat(),
                     })
                     return
                 if path in ("/krill-share/info", "/info"):
@@ -929,15 +1047,16 @@ class App:
             self.log("Invalid peer port")
             return None
         pin = s.cert_pin.replace(":", "").replace(" ", "").upper()
-        path = ("/krill-share/bench?token=" if is_bench else "/krill-share/status?token=")
+        path = ("/krill-share/resource?token=" if is_bench else "/krill-share/status?token=")
         path += urllib.parse.quote(s.token, safe="")
         path += "&peerId=" + urllib.parse.quote(s.peer_id, safe="")
         path += "&credit=" + str(math.floor(s.credit_seconds))
         if is_bench:
             if s.credit_seconds <= 0:
-                self.log("Borrow blocked: credit exhausted (lend your hardware first)")
+                self.log("Borrow blocked: credit exhausted (share your resources to earn more)")
                 return None
-            path += "&seconds=" + str(s.bench_seconds)
+            resource = getattr(self, "requested_resource", "cpu")
+            path += "&seconds=" + str(s.bench_seconds) + "&resource=" + urllib.parse.quote(resource, safe="") + "&mb=256"
         self.log("TLS GET https://%s:%d%s" % (host, pnum, path.replace(s.token, "<TOKEN>")))
         try:
             body = self.http_get_tls(host, pnum, path, pin,
@@ -945,7 +1064,7 @@ class App:
             self.last_peer_json = body
             if is_bench:
                 self.record_borrow(s.bench_seconds, host)
-            summary = ("Borrow result: " + (json_get(body, "result") or body)) if is_bench else summarize_peer_json(body)
+            summary = ("Resource result: " + (json_get(body, "result") or body)) if is_bench else summarize_peer_json(body)
             summary += "\nCert SHA-256: %s %s" % (self.last_peer_fingerprint,
                        "[PIN MATCHED]" if pin else "[unpinned]")
             self.log(summary.replace("\n", " | "))
@@ -975,11 +1094,21 @@ class App:
         try:
             body = self.http_get_tls(host, pnum, path, pin, 10)
             self.log("Friend request response: " + body)
-            threading.Thread(target=self.presence_check, daemon=True).start()
+            try:
+                obj = json.loads(body)
+                if obj.get("ok"):
+                    # auto-add requester side as friend for easy connect
+                    pass
+            except Exception:
+                pass
+            self.presence_check_async()
             return body
         except Exception as exc:
             self.log("Friend request failed: " + str(exc))
             return None
+
+    def presence_check_async(self):
+        threading.Thread(target=self.presence_check, daemon=True).start()
 
     def presence_check(self):
         self.last_presence_check = time.time()
@@ -998,16 +1127,19 @@ class App:
             if f.online:
                 online += 1
             if f.online != was:
-                self.log("Friend %s is %s" % (f.name, "ONLINE" if f.online else "absent"))
+                self.log("Friend %s is %s" % (f.name, "ONLINE" if f.online else "absent/offline"))
         s.friends_online = online
         s.friends_all_absent = len(s.friends) >= 2 and online == 0
+        save_config(s)
         if self.ui:
             self.ui.on_state_changed()
 
     def safety_audit(self):
         s = self.state
         idle = get_idle_seconds()
+        krill = find_krill_settings()
         checks = [
+            ("OK" if krill else "INFO", "KRiLL install/settings detected: %s" % (str(krill) if krill else "not found (standalone ok)")),
             ("OK" if is_hex(self.fingerprint, 64) else "FAIL",
              "TLS 2048-bit cert with SHA-256 pin (%s...)" % self.fingerprint[:12]),
             ("OK" if len(s.token) >= 16 else "FAIL",
@@ -1024,8 +1156,9 @@ class App:
             ("OK" if os.path.exists(CONFIG_ENC) else "INFO",
              "Encrypted config (%s)" % ("present, mode %o" % (os.stat(CONFIG_ENC).st_mode & 0o777) if os.path.exists(CONFIG_ENC) else "created on save")),
             ("INFO", "Firewall (read-only): " + (self.read_firewall_status())),
-            ("INFO", "RandomizeSelect=%s | FriendDualInactivityRandomization=%s | OpenSettingsOnStart=%s" % (
-                s.randomize_select, s.friend_dual_inactivity_randomization, s.open_settings_on_start)),
+            ("INFO", "RandomizeSelect=%s | FriendDualInactivityRandomization=%s | OpenSettingsOnStart=%s | AutoUpdateCheck=%s | Background=%s" % (
+                s.randomize_select, s.friend_dual_inactivity_randomization, s.open_settings_on_start, s.auto_update_check, s.run_in_background)),
+            ("INFO", "Credit is earned by sharing resources (usage-based). No manual grant needed."),
         ]
         return checks
 
@@ -1071,13 +1204,14 @@ def run_cli(app):
     s = app.state
     print("KRiLL Share Your Specs v" + VERSION + " (CLI mode; install python3-tk for GUI)")
     print("KRiLL GitHub: " + GITHUB_URL)
+        print("Quick start: 4 copy code -> friend pastes in 5 -> 11 send request -> 6 ping -> 8/9/10 borrow CPU/RAM/GPU.")
     while True:
         print("\n" + "=" * 64)
-        print("1) Start HTTPS Host   2) Stop Host       3) Settings / Safety")
-        print("4) My Friend Code     5) Add Friend      6) Ping Friends")
-        print("7) Fetch Peer Specs   8) Borrow CPU      9) Send Friend Request")
-        print("10) Random Peer       11) New Token      12) Show Status")
-        print("13) Safety Audit      14) Open GitHub    0) Exit")
+        print("1) Start Host  2) Stop Host  3) Settings/Safety  4) My Friend Code")
+        print("5) Add Friend (paste code)  6) Ping Friends  7) Fetch Peer Specs")
+        print("8) Borrow CPU  9) Borrow RAM  10) Borrow GPU/Probe  11) Send Friend Request")
+        print("12) Random Peer  13) New Token  14) Status  15) Safety Audit")
+        print("16) Disclaimer  17) Check Updates  18) Open GitHub  0) Exit")
         print("Credit: %ds | Lent: %ds | Borrowed: %ds | Friends: %d (online %d) | Host: %s"
               % (math.floor(s.credit_seconds), math.floor(s.lent_seconds),
                  math.floor(s.borrowed_seconds), len(s.friends), s.friends_online,
@@ -1150,21 +1284,25 @@ class TkUI:
         self.root = tk.Tk()
         app.tk_root = self.root
         self.root.title(APP_NAME + " v" + VERSION)
-        self.root.geometry("1180x850")
-        self.root.minsize(1100, 760)
-        self.root.configure(bg="#12161c")
+        self.root.geometry("1220x900")
+        self.root.minsize(1120, 800)
+        bg = "#12161c"
+        self.root.configure(bg=bg)
+        self.accent = app.state.accent if re.fullmatch(r"#?[0-9a-fA-F]{6}", app.state.accent or "") else "#48b99b"
+        if not self.accent.startswith("#"): self.accent = "#" + self.accent
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.angle = 0.0
         self.log_text = None
         self.status_var = tk.StringVar()
         self.credit_var = tk.StringVar()
         self.idle_var = tk.StringVar()
-        self.peer_var = tk.StringVar()
+        self.peer_var = tk.StringVar(value="Tip: Copy My Code -> friend Add Friend -> Send Friend Request -> Ping Friends. Credit is earned by sharing.")
         self.friend_var = tk.StringVar()
         self.build()
         app.ui = self
         self.spin()
         self.refresh_all()
-        self.root.after(2000, self.tick)
+        self.root.after(3000, self.tick)
 
     def build(self):
         r = self.root
@@ -1177,12 +1315,14 @@ class TkUI:
         self.icon.create_text(30, 30, text="KR", fill="#78dcb4", font=("Segoe UI", 18, "bold"), tags="spin")
         tk.Label(top, text=APP_NAME + "  -  Share with Friends, Lend when Idle",
                  fg="#78dcb4", bg="#181e26", font=("Segoe UI Semibold", 16, "bold")).place(x=82, y=10)
-        tk.Label(top, text="TLS + cert pinning + token + 1h credit + randomization | No remote code execution | Click icon for GitHub",
+        tk.Label(top, text="Easy friend sharing: CPU/RAM/GPU + usage-earned credit | TLS pinned + token | No remote code execution | Click icon for GitHub",
                  fg="#aab9c8", bg="#181e26", font=("Segoe UI", 9)).place(x=84, y=46)
         tk.Button(top, text="Settings / Safety", command=self.open_settings,
                   bg="#345a4e", fg="white", relief="flat").place(x=966, y=14, width=126, height=28)
         tk.Button(top, text="New Token", command=self.new_token,
                   bg="#345a4e", fg="white", relief="flat").place(x=1098, y=14, width=70, height=28)
+        tk.Button(top, text="Disclaimer", command=self.show_disclaimer,
+                  bg="#345a4e", fg="white", relief="flat").place(x=878, y=14, width=82, height=28)
         body = tk.Frame(r, bg="#12161c")
         body.pack(fill="both", expand=True)
         left = tk.Frame(body, bg="#12161c", width=495)
@@ -1240,7 +1380,7 @@ class TkUI:
         fb = tk.Frame(gf, bg="#12161c"); fb.pack(fill="x", padx=8)
         for text, cmd in [("Add Friend", self.add_friend), ("Remove", self.remove_friend),
                           ("Copy My Code", self.copy_friend_code), ("Ping Friends", self.ping_friends),
-                          ("Grant +1h", self.grant_credit)]:
+                          ("Credit Help", self.credit_help)]:
             tk.Button(fb, text=text, command=cmd, bg="#345a4e", fg="white", relief="flat").pack(side="left", padx=2)
         self.lend_var = tk.BooleanVar(value=s.lend_when_friends_away)
         self.auto_friend_var = tk.BooleanVar(value=s.auto_friend)
@@ -1269,9 +1409,13 @@ class TkUI:
         tk.Label(row2, text="Borrow sec (1-30):", bg="#12161c", fg="#e6ecf2").pack(side="left")
         self.bench_sec_var = tk.StringVar(value=str(s.bench_seconds))
         tk.Entry(row2, textvariable=self.bench_sec_var, width=5, bg="#222830", fg="white").pack(side="left", padx=4)
-        tk.Button(row2, text="Borrow CPU", command=self.borrow_cpu, bg="#345a4e", fg="white", relief="flat").pack(side="left", padx=4)
-        tk.Button(row2, text="Send Friend Request", command=self.send_request, bg="#345a4e", fg="white", relief="flat").pack(side="left", padx=4)
-        tk.Button(row2, text="Random Peer", command=self.random_peer, bg="#345a4e", fg="white", relief="flat").pack(side="left", padx=4)
+        tk.Button(row2, text="Borrow CPU", command=lambda: self.borrow_resource("cpu"), bg="#345a4e", fg="white", relief="flat").pack(side="left", padx=2)
+        tk.Button(row2, text="Borrow RAM", command=lambda: self.borrow_resource("ram"), bg="#345a4e", fg="white", relief="flat").pack(side="left", padx=2)
+        tk.Button(row2, text="Borrow GPU/Probe", command=lambda: self.borrow_resource("gpu"), bg="#345a4e", fg="white", relief="flat").pack(side="left", padx=2)
+        row3 = tk.Frame(gp, bg="#12161c"); row3.pack(fill="x", padx=8, pady=4)
+        tk.Button(row3, text="Send Friend Request", command=self.send_request, bg="#345a4e", fg="white", relief="flat").pack(side="left", padx=4)
+        tk.Button(row3, text="Random Peer", command=self.random_peer, bg="#345a4e", fg="white", relief="flat").pack(side="left", padx=4)
+        tk.Button(row3, text="Check Updates", command=self.check_updates, bg="#345a4e", fg="white", relief="flat").pack(side="left", padx=4)
 
     def build_right(self):
         r = self.right
@@ -1290,6 +1434,15 @@ class TkUI:
         gl.pack(fill="both", expand=True, pady=(8, 0))
         self.log_text = tk.Text(gl, bg="#0c0e12", fg="#b4dcb4", font=("Consolas", 8), wrap="none")
         self.log_text.pack(fill="both", expand=True, padx=8, pady=8)
+
+    def on_close(self):
+        if self.app.state.run_in_background and self.app.running:
+            self.root.withdraw()
+            self.app.log("Still running in background (host active). Reopen process to show window; Stop Host from CLI to fully stop.")
+            # simple background: keep process alive; user can re-run/kill. show info once.
+            messagebox.showinfo("Running in background", "Window hidden. Host keeps running while this process is alive. Use Stop Host before exit next time to stop sharing.")
+            return
+        self.root.destroy()
 
     def spin(self):
         self.angle = (self.angle + 6) % 360
@@ -1372,7 +1525,7 @@ class TkUI:
 
     def tick(self):
         self.save_all(True)
-        if time.time() - self.app.last_presence_check > 20:
+        if time.time() - self.app.last_presence_check > 10:
             threading.Thread(target=self.app.presence_check, daemon=True).start()
         if self.root.winfo_exists():
             self.root.after(2000, self.tick)
@@ -1392,6 +1545,13 @@ class TkUI:
         self.save_all(True)
         self.app.log("New strong shared token generated (share your updated friend code).")
 
+    def show_disclaimer(self):
+        show_disclaimer_gui(self.root)
+
+    def check_updates(self):
+        info = check_github_update()
+        messagebox.showinfo("GitHub Update Check", str(info))
+
     def open_settings(self):
         self.read_inputs()
         s = self.app.state
@@ -1409,6 +1569,10 @@ class TkUI:
                        variable=v_dual, bg="#181d24", fg="#e6ecf2", selectcolor="#222830").pack(anchor="w", padx=16, pady=4)
         tk.Checkbutton(win, text="Randomize select (default ON)",
                        variable=v_rand, bg="#181d24", fg="#e6ecf2", selectcolor="#222830").pack(anchor="w", padx=16, pady=4)
+        v_bg = tk.BooleanVar(value=s.run_in_background)
+        v_up = tk.BooleanVar(value=s.auto_update_check)
+        tk.Checkbutton(win, text="Keep running in background when window closed (host keeps sharing)", variable=v_bg, bg="#181d24", fg="#e6ecf2", selectcolor="#222830").pack(anchor="w", padx=16, pady=4)
+        tk.Checkbutton(win, text="Check GitHub for updates on start (read-only)", variable=v_up, bg="#181d24", fg="#e6ecf2", selectcolor="#222830").pack(anchor="w", padx=16, pady=4)
         txt = tk.Text(win, bg="#101418", fg="#cde1c8", font=("Consolas", 9))
         txt.pack(fill="both", expand=True, padx=16, pady=12)
         txt.insert("end", "\n".join("[%s] %s" % (st, tx) for st, tx in self.app.safety_audit()))
@@ -1417,21 +1581,28 @@ class TkUI:
             s.open_settings_on_start = v_start.get()
             s.friend_dual_inactivity_randomization = v_dual.get()
             s.randomize_select = v_rand.get()
+            s.run_in_background = v_bg.get()
+            s.auto_update_check = v_up.get()
             self.save_all(True)
             self.app.log("Settings saved (encrypted).")
             win.destroy()
         tk.Button(bar, text="Save & Continue", command=do_save, bg="#345a4e", fg="white", relief="flat").pack(side="right", padx=16)
+        tk.Button(bar, text="View Disclaimer", command=lambda: show_disclaimer_gui(win), bg="#345a4e", fg="white", relief="flat").pack(side="right", padx=4)
+        tk.Button(bar, text="Check Updates", command=lambda: messagebox.showinfo("GitHub Update Check", str(check_github_update())), bg="#345a4e", fg="white", relief="flat").pack(side="right", padx=4)
         tk.Button(bar, text="Open GitHub", command=lambda: webbrowser.open(GITHUB_URL), bg="#345a4e", fg="white", relief="flat").pack(side="right", padx=4)
 
     def add_friend(self):
         self.read_inputs()
-        code = simple_dialog("Paste your friend's KRF1 code:")
+        code = simple_dialog("Paste your friend's KRF1 code (from their 'Copy My Code' button):")
         if code:
-            auto = messagebox.askyesno("Add Friend", "Auto-share with this friend when idle?")
-            unlimited = messagebox.askyesno("Add Friend", "Grant this friend unlimited borrow credit?")
-            f = self.app.add_friend(code, auto, unlimited)
+            auto = messagebox.askyesno("Add Friend", "Auto-share with this friend when idle? (recommended Yes)")
+            f = self.app.add_friend(code, auto)
             if not f:
-                messagebox.showerror("Add Friend", "Invalid KRF1 code.")
+                messagebox.showerror("Add Friend", "Invalid KRF1 code. Ask your friend to click Copy My Code and send the full code.")
+            else:
+                if messagebox.askyesno("Friend Added", "Friend added. Send friend request now so they can see/add you easily?"):
+                    self.peer_host_var.set(f.host); self.peer_port_var.set(str(f.port)); self.pin_var.set(f.cert_fp); self.token_var.set(f.token)
+                    self.send_request()
             self.refresh_all()
 
     def remove_friend(self):
@@ -1451,16 +1622,11 @@ class TkUI:
     def ping_friends(self):
         threading.Thread(target=self.app.presence_check, daemon=True).start()
 
-    def grant_credit(self):
-        sel = self.friend_list.curselection()
-        if not sel:
-            messagebox.showinfo("Grant Credit", "Select a friend first.")
-            return
-        f = self.app.state.friends[sel[0]]
-        f.grant_unlimited = not f.grant_unlimited
-        save_config(self.app.state)
-        self.app.log("Friend %s unlimited-credit override = %s" % (f.name, f.grant_unlimited))
-        self.refresh_all()
+    def credit_help(self):
+        messagebox.showinfo("Credit is earned by sharing",
+            "You earn credit automatically when other trusted peers use your shared resources.\n\n"
+            "Borrowing uses your credit. If credit reaches 0, share your resources while idle to earn more.\n\n"
+            "No manual granting is needed.")
 
     def fetch_specs(self):
         self.read_inputs()
@@ -1468,11 +1634,15 @@ class TkUI:
         if res:
             self.peer_var.set(res)
 
-    def borrow_cpu(self):
+    def borrow_resource(self, resource):
         self.read_inputs()
+        self.app.requested_resource = resource
         res = self.app.fetch_peer(True)
         if res:
             self.peer_var.set(res)
+
+    def borrow_cpu(self):
+        self.borrow_resource("cpu")
 
     def send_request(self):
         self.read_inputs()
@@ -1517,6 +1687,7 @@ def main():
         print("[ERROR] openssl is required (sudo apt install openssl).")
         return 1
     app = App()
+    load_krill_theme(app.state)
     if HAS_TK and os.environ.get("DISPLAY"):
         root = tk.Tk()
         root.withdraw()
@@ -1524,18 +1695,45 @@ def main():
         root.destroy()
         if not show_warning_accept_gui():
             return 0
+        app.state.accepted_disclaimer = True
+        save_config(app.state)
         ui = TkUI(app)
+        if app.state.auto_update_check:
+            threading.Thread(target=lambda: app.log("Update check: " + str(check_github_update())), daemon=True).start()
         if app.state.open_settings_on_start:
             ui.open_settings()
         ui.root.mainloop()
-        app.stop_server()
+        if not app.state.run_in_background:
+            app.stop_server()
     else:
         if not show_warning_cli():
             return 0
+        app.state.accepted_disclaimer = True
+        save_config(app.state)
         if app.state.open_settings_on_start:
             show_settings_cli(app)
         run_cli(app)
     return 0
+
+
+def show_disclaimer_gui(parent=None):
+    if parent is None:
+        top = tk.Tk()
+        own = True
+    else:
+        top = tk.Toplevel(parent)
+        own = False
+    top.title("KRiLL Safety Notice / Disclaimer")
+    top.geometry("900x700")
+    top.configure(bg="#181d24")
+    txt = tk.Text(top, wrap="word", bg="#101418", fg="#e6ecf2", font=("Segoe UI", 10))
+    txt.pack(fill="both", expand=True, padx=12, pady=12)
+    txt.insert("end", WARNING_TEXT)
+    txt.config(state="disabled")
+    bar = tk.Frame(top, bg="#181d24"); bar.pack(fill="x", pady=8)
+    tk.Button(bar, text="Close", command=top.destroy, bg="#345a4e", fg="white", relief="flat").pack(side="right", padx=12)
+    if own:
+        top.mainloop()
 
 
 def show_warning_accept_gui():
